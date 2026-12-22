@@ -4,9 +4,10 @@ Sets up the vector store for document retrieval.
 Using Chroma because it's simple and doesn't need a separate server.
 """
 
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
+from uuid import uuid4
 from langchain_openai import OpenAIEmbeddings
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
 from typing import List
 
@@ -65,7 +66,13 @@ def create_retriever(documents: List[str] = None, k: int = 3, chunk_size: int = 
         ]
     
     # Convert to Document objects (LangChain format)
-    doc_objects = [Document(page_content=doc) for doc in documents]
+    doc_objects = [Document(page_content=doc, metadata={"source": f"document-{i+1}"})
+                   for i, doc in enumerate(documents) if isinstance(doc, str) and doc.strip()]
+    if not doc_objects:
+        from langchain_core.runnables import RunnableLambda
+        return RunnableLambda(lambda _: [])
+    if not 0 <= chunk_overlap < chunk_size:
+        raise ValueError("chunk_overlap must be less than chunk_size")
     
     # Split into smaller chunks - helps with retrieval accuracy
     text_splitter = RecursiveCharacterTextSplitter(
@@ -79,7 +86,7 @@ def create_retriever(documents: List[str] = None, k: int = 3, chunk_size: int = 
     vectorstore = Chroma.from_documents(
         documents=splits,
         embedding=embeddings,
-        collection_name="self_rag_collection"
+        collection_name=f"self_rag_{uuid4().hex}"
     )
     
     # Return as a retriever

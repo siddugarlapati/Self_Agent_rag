@@ -1,220 +1,66 @@
 # Self-RAG Agent with LangGraph
 
-My implementation of a self-correcting RAG system using LangGraph. This was a learning project to understand how to build agents that can actually check their own work instead of just returning whatever they generate.
+An evidence-checked retrieval-augmented generation prototype. The graph retrieves documents, filters for relevance, generates an answer, and tests whether the answer is grounded and responsive. If the evidence or verification is insufficient, it abstains rather than returning unsupported text.
 
-## What is this?
+## Architecture
 
-So basically, normal RAG systems just grab some documents and generate an answer. But what if the documents aren't relevant? Or what if the AI just makes stuff up? That's what I'm trying to fix here.
+1. Retrieve chunks from an isolated Chroma collection.
+2. Grade relevance. A failed grader does not count as a pass.
+3. Optionally search the web when no relevant documents remain (opt-in only).
+4. Generate from the resulting evidence, then run grounding and usefulness checks.
+5. Retry within a bounded budget or abstain. Only verified answers may be cached.
 
-This Self-RAG agent adds some checks:
-- Grades if documents are actually relevant (before using them)
-- Checks if the answer is making stuff up (hallucination detection)
-- Verifies the answer actually answers the question
-- Can do web search if local docs aren't good enough
-- Retries when things don't look right
+A passed model-based check is not a guarantee of factual correctness. The compatibility field `confidence` indicates whether verification gates passed, not a calibrated probability. Use `status` to display the result.
 
-## How it works
+## Run locally
 
-The flow looks something like this:
+Python 3.12 recommended.
 
-```
-Question 
-   ↓
-Retrieve documents from vector store
-   ↓
-Grade each doc (is it relevant?)
-   ↓
-If no good docs → Web search
-   ↓
-Generate answer
-   ↓
-Check: is it hallucinating?
-   ↓
-Check: does it answer the question?
-   ↓
-If checks fail → regenerate (with retry limit)
-   ↓
-Return answer
-```
-
-The cool part is it's cyclical - if something fails a check, it loops back and tries again instead of just giving up.
-
-## Setup
-
-**Quick start:** See [QUICKSTART.md](QUICKSTART.md) for a 5-minute setup guide.
-
-First, install the dependencies:
 ```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 ```
 
-Then you need API keys. Create a `.env` file:
-```bash
-OPENAI_API_KEY=your_key_here
-TAVILY_API_KEY=your_key_here
-```
+Set `OPENAI_API_KEY` in .env. Embeddings, retrieved text and questions are sent to OpenAI, so use documents you have permission to process. `TAVILY_API_KEY` is optional; web search is disabled by default.
 
-Get them from:
-- OpenAI: https://platform.openai.com/api-keys
-- Tavily: https://tavily.com/ (free tier works fine for testing)
-
-## Running it
-
-Run the basic demo:
 ```bash
 python demo.py
+streamlit run streamlit_app.py --server.address 127.0.0.1
 ```
 
-Interactive mode (ask your own questions):
-```bash
-python demo.py interactive
-```
+## Custom knowledge base
 
-Streamlit UI (nicer interface):
-```bash
-streamlit run streamlit_app.py
-```
-
-Clean up old database files:
-```bash
-python cleanup.py
-```
-
-If you want to use your own documents:
 ```python
+from dotenv import load_dotenv
 from self_rag_agent import create_self_rag_agent
 
-docs = [
-    "Your document text here...",
-    "Another document...",
-]
-
-# Can customize settings now
+load_dotenv()
 agent = create_self_rag_agent(
-    documents=docs,
-    model="gpt-4o-mini",  # or gpt-4, gpt-4o
+    documents=["Example product costs 300 rupees."],
     max_retries=2,
-    enable_cache=True,
-    chunk_size=500
 )
-
-result = agent.invoke({"question": "your question"})
-print(result["generation"])
-print(f"Confidence: {result['confidence']:.0%}")
+result = agent.invoke({"question": "What is the price?"})
+print(result["generation"], result["status"])
 ```
 
-## Files
+`max_retries=2` permits at most three generation attempts. An optional answer cache is bounded, in-memory and scoped to a single graph instance. Create a new instance when documents change. The Streamlit app isolates graph instances per session.
 
-See [QUICKSTART.md](QUICKSTART.md) for a 5-minute setup guide.
+## Verification
 
-- `self_rag_agent.py` - main agent logic with LangGraph
-- `graders.py` - the grading functions (relevance, hallucination, quality)
-- `retriever.py` - vector store setup using Chroma
-- `demo.py` - examples and interactive mode
-- `streamlit_app.py` - web UI for the agent
-- `cleanup.py` - removes old database files
-- `simple_example.py` - minimal usage example
-- `requirements.txt` - dependencies
-- `QUICKSTART.md` - 5-minute setup guide
+```bash
+pip install 'pytest>=8,<10'
+python -m pytest -q
+```
 
-## The Process
+The offline tests use fake retrieval, generation and graders to cover bounded rejection, abstention, cache isolation and opt-in web search. Real provider behavior, answer accuracy and latency need evaluation on your actual dataset. Keep this service local until authentication, rate limiting and a reviewed data handling policy are in place.
 
-**Step 1: Retrieve**  
-Gets documents from the vector store based on similarity to the question.
+## Main modules
 
-**Step 2: Grade Documents**  
-Each document gets scored - is it actually relevant? Filters out the junk.
+- `self_rag_agent.py`: LangGraph flow and fail-closed checks
+- `graders.py`: structured-output graders
+- `retriever.py`: isolated Chroma retrieval
+- `demo.py`, `streamlit_app.py`: CLI and UI entry points
 
-**Step 3: Web Search (if needed)**  
-If all documents got filtered out, it does a web search to find better info.
-
-**Step 4: Generate**  
-Creates an answer using the relevant documents as context.
-
-**Step 5: Hallucination Check**  
-Makes sure the answer is actually based on the documents and not made up.
-
-**Step 6: Quality Check**  
-Verifies the answer actually addresses what was asked.
-
-**Step 7: Retry or Return**  
-If checks fail, it regenerates (up to 2 times). Otherwise returns the answer.
-
-## Recent improvements
-
-Based on testing and feedback, I've added:
-
-- **Smarter retries**: Temperature increases with each retry so it tries different approaches
-- **Caching**: Repeated questions get instant answers from cache
-- **Confidence scores**: Each answer gets a confidence rating based on how many checks it passed
-- **Better error handling**: Won't crash if a grading step fails
-- **Logging**: Can see what's happening at each step
-- **Multiple models**: Can use gpt-4, gpt-4o, or gpt-4o-mini
-- **Configurable chunks**: Can adjust chunk size for better retrieval
-- **Web UI**: Streamlit interface for easier testing
-- **Cleanup tool**: Script to remove old database files
-
-The hallucination checker was too strict initially - adjusted the prompt to be more reasonable.
-
-## Why LangGraph?
-
-I used LangGraph instead of regular LangChain because:
-- It supports cycles (loops back when checks fail)
-- You can have conditional branching
-- State is maintained across steps
-- Easier to debug the flow
-
-Regular chains are just linear, but this needs to loop back and retry.
-
-## What I learned
-
-- RAG isn't just retrieve + generate, you need quality checks
-- Hallucination detection is actually pretty important
-- Web search as a fallback is useful when your docs don't have the answer
-- LangGraph's state management makes this way easier than trying to do it manually
-- Grading prompts need to be pretty specific or the model is too lenient/strict
-- Caching makes a huge difference for repeated questions
-- Temperature adjustment on retries helps get unstuck
-- Error handling is crucial - things will fail in unexpected ways
-- Logging helps a lot with debugging the flow
-
-## Why LangGraph?
-
-I used LangGraph instead of regular LangChain because:
-- It supports cycles (loops back when checks fail)
-- You can have conditional branching
-- State is maintained across steps
-- Easier to debug the flow
-
-Regular chains are just linear, but this needs to loop back and retry.
-
-## Issues I ran into
-
-- Initially the hallucination checker was too strict, had to adjust the prompt
-- Vector store sometimes returns irrelevant docs even with good embeddings
-- Retry logic can make it slow if it keeps failing checks
-- Need to balance between quality and speed
-- Cache invalidation is tricky - need to clear manually if docs change
-- Web search API has rate limits
-- Chroma DB creates lots of files that need cleanup
-
-## Possible improvements
-
-Things I might add later:
-- Document source citations in answers
-- Better streaming support
-- Metrics dashboard (response times, cache hit rate)
-- Upload custom documents via UI
-- Export conversation history
-- Unit tests
-- Docker container
-
-## Resources I used
-
-- Self-RAG paper: https://arxiv.org/abs/2310.11511
-- LangGraph docs: https://langchain-ai.github.io/langgraph/
-- LangChain docs: https://python.langchain.com/
-
-## Notes
-
-This is a learning project so the code isn't perfect. There's definitely room for optimization and better error handling. Feel free to fork and improve it!
+Based on [the Self-RAG paper](https://arxiv.org/abs/2310.11511). This is a learning implementation, not the official paper implementation.

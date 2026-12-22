@@ -22,7 +22,7 @@ def run_demo():
         return
     
     if not os.getenv("TAVILY_API_KEY"):
-        print("Warning: No TAVILY_API_KEY - web search won't work")
+        print("Optional web search is disabled by default")
         print("Get one free at https://tavily.com/")
     
     print("=" * 80)
@@ -56,9 +56,9 @@ def run_demo():
             print("-" * 80)
             print(result["generation"])
             print()
-            confidence = result.get('confidence', 0.0)
-            cached = " [CACHED]" if result.get('_cached') else ""
-            print(f"(Used {len(result['documents'])} docs, {result.get('retries', 0)} retries, confidence: {confidence:.0%}{cached})")
+            status = result.get('status', 'unknown')
+            cached = " [CACHED]" if result.get('cached') else ""
+            print(f"(Used {len(result['documents'])} docs, {result.get('retries', 0)} generation attempts, verification: {status}{cached})")
             print()
             
         except Exception as e:
@@ -103,9 +103,9 @@ def interactive_mode():
             result = agent.invoke({"question": question})
             
             print("A:", result["generation"])
-            confidence = result.get('confidence', 0.0)
-            cached = " [CACHED]" if result.get('_cached') else ""
-            print(f"\n({len(result['documents'])} docs, {result.get('retries', 0)} retries, {confidence:.0%}{cached})\n")
+            status = result.get('status', 'unknown')
+            cached = " [CACHED]" if result.get('cached') else ""
+            print(f"\n({len(result['documents'])} docs, {result.get('retries', 0)} generation attempts, {status}{cached})\n")
             
         except Exception as e:
             print(f"Error: {e}\n")
