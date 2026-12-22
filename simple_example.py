@@ -26,8 +26,8 @@ print("ANSWER:")
 print("="*60)
 print(result["generation"])
 print()
-print(f"Confidence: {result.get('confidence', 0):.0%}")
+print(f"Verification: {result.get('status', 'unknown')}")
 print(f"Documents used: {len(result.get('documents', []))}")
-print(f"Retries: {result.get('retries', 0)}")
+print(f"Generation attempts: {result.get('retries', 0)}")
 
 # That's it!
